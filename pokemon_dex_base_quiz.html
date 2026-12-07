@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ポケモン図鑑番号進数</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font-family:system-ui,"Meiryo",sans-serif;background:#101827;color:#eef4ff}
+main{max-width:850px;margin:auto;background:#1b2638;border:1px solid #33445e;border-radius:20px;padding:24px}
+h1{text-align:center;margin:0 0 8px;color:#ffd166}
+.intro{text-align:center;color:#c5d2e5;margin:0 0 22px}
+.tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:18px}
+button{border:0;border-radius:10px;padding:11px 16px;font-size:1rem;font-weight:700;cursor:pointer;background:#ffd166;color:#172033}
+button.secondary{background:#34465f;color:#fff}
+label{display:block;font-weight:700;margin:14px 0 7px}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid #526783;background:#0e1725;color:white;font-size:1.05rem}
+.note{font-size:.9rem;color:#b8c8df;line-height:1.6}
+.panel{background:#111c2b;border-radius:14px;padding:16px;margin-top:18px}
+#sprites,#quizSprites{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.mon{width:100px;text-align:center;background:#202e43;border-radius:12px;padding:8px}
+.mon img{width:72px;height:72px;image-rendering:pixelated;object-fit:contain}
+.mon .dex{font-size:.8rem;color:#ffd166}
+.mon .digit{font-weight:800;overflow-wrap:anywhere}
+#output{font-size:1.1rem;overflow-wrap:anywhere;line-height:1.8}
+.error{color:#ff9292;margin-top:10px}
+.hidden{display:none}
+footer{text-align:center;color:#8fa2bd;font-size:.8rem;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>⚡ ポケモン図鑑番号進数 ⚡</h1>
+<p class="intro">各ポケモンを「1桁」として数を表す、独自の進数変換ツール</p>
+<div class="tabs">
+<button id="tabForward">10進数 → ポケモン図鑑番号進数</button>
+<button id="tabReverse" class="secondary">逆変換</button>
+<button id="tabQuiz" class="secondary">数値当てクイズ</button>
+</div>
+
+<section id="forward">
+<label for="decimal">変換したい10進数（整数）</label>
+<input id="decimal" type="text" inputmode="numeric" placeholder="例：2026">
+<p class="note">定義：基数は全国図鑑の1,025種類。各桁の値 d（0〜1024）は、図鑑番号 d+1 のポケモンで表します。先頭の桁から左に並びます。</p>
+<button id="convert">変換する</button>
+</section>
+
+<section id="reverse" class="hidden">
+<label for="dexList">ポケモン図鑑番号を左から入力（カンマ区切り）</label>
+<input id="dexList" type="text" inputmode="numeric" placeholder="例：003,026,001">
+<p class="note">図鑑番号001〜1025を入力。各番号はその桁の値に「図鑑番号−1」を使います。</p>
+<button id="decode">10進数に戻す</button>
+</section>
+
+<section id="quiz" class="hidden">
+<label for="quizDigits">クイズの桁数</label>
+<select id="quizDigits" style="width:100%;padding:12px;border-radius:10px;border:1px solid #526783;background:#0e1725;color:white;font-size:1.05rem">
+<option value="1">1桁（答え：0〜1024）</option>
+<option value="2" selected>2桁（答え：最大約105万）</option>
+<option value="3">3桁（答え：最大約10億）</option>
+</select>
+<p class="note">表示されたポケモンのドット絵の並びを読み取り、10進数の数値を当ててください。各ポケモンの「図鑑番号−1」が、その桁の値です。</p>
+<button id="newQuiz">クイズを出題！</button>
+<div id="quizQuestion" class="panel hidden">
+<h2>この数値は何でしょう？</h2>
+<div id="quizSprites"></div>
+<label for="quizAnswer">10進数の答え</label>
+<input id="quizAnswer" type="text" inputmode="numeric" placeholder="数値を入力">
+<div class="tabs" style="margin-top:12px">
+<button id="checkAnswer">答え合わせ</button>
+<button id="showHint" class="secondary">ヒント</button>
+<button id="nextQuiz" class="secondary">次の問題</button>
+</div>
+<p id="quizFeedback" aria-live="polite"></p>
+<p id="quizHint" class="note hidden"></p>
+</div>
+<div class="panel">
+<p>正解数：<strong id="score">0</strong>　出題数：<strong id="attempts">0</strong></p>
+</div>
+</section>
+
+<div id="error" class="error" role="alert"></div>
+<div id="result" class="panel hidden">
+<h2 id="heading">変換結果</h2>
+<div id="output"></div>
+<div id="sprites"></div>
+</div>
+<footer>ポケモンの画像はPokeAPIの公開スプライトを読み込んでいます。画像表示にはインターネット接続が必要です。</footer>
+</main>
+<script>
+const BASE = 1025;
+const $ = id => document.getElementById(id);
+let quizTarget = null;
+let quizDigits = [];
+let quizAnswered = false;
+let score = 0;
+let attempts = 0;
+function showError(message){$("error").textContent=message;$("result").classList.add("hidden")}
+function renderDigits(digits, heading, text){
+  $("error").textContent="";
+  $("heading").textContent=heading;
+  $("output").textContent=text;
+  const area=$("sprites"); area.replaceChildren();
+  digits.forEach((digit,index)=>{
+    const dex=digit+1;
+    const card=document.createElement("div");card.className="mon";
+    const img=document.createElement("img");
+    img.src=`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
+    img.alt=`図鑑番号${String(dex).padStart(3,"0")}のポケモン`;
+    img.loading="lazy";
+    img.onerror=()=>{img.alt="画像を読み込めません";img.style.display="none"};
+    const num=document.createElement("div");num.className="dex";num.textContent=`図鑑 #${String(dex).padStart(3,"0")}`;
+    const val=document.createElement("div");val.className="digit";val.textContent=`桁の値：${digit}`;
+    card.append(img,num,val);area.append(card);
+  });
+  $("result").classList.remove("hidden");
+}
+function switchTab(which){
+  ["forward","reverse","quiz"].forEach(id=>$(id).classList.toggle("hidden",id!==which));
+  ["tabForward","tabReverse","tabQuiz"].forEach(id=>$(id).classList.add("secondary"));
+  const active={forward:"tabForward",reverse:"tabReverse",quiz:"tabQuiz"}[which];
+  $(active).classList.remove("secondary");
+  $("error").textContent="";
+}
+$("tabForward").onclick=()=>switchTab("forward");
+$("tabReverse").onclick=()=>switchTab("reverse");
+$("tabQuiz").onclick=()=>switchTab("quiz");
+$("convert").onclick=()=>{
+  const raw=$("decimal").value.trim();
+  if(!/^\d+$/.test(raw)){showError("0以上の整数を入力してください。");return;}
+  let n=BigInt(raw);
+  let digits=[];
+  if(n===0n) digits=[0];
+  while(n>0n){digits.unshift(Number(n%BigInt(BASE)));n=n/BigInt(BASE);}
+  const encoded=digits.map(d=>String(d+1).padStart(3,"0")).join(" ");
+  renderDigits(digits,"ポケモン図鑑番号進数",`ポケモン表現（図鑑番号）：${encoded}`);
+};
+$("decode").onclick=()=>{
+  const raw=$("dexList").value.trim();
+  if(!raw){showError("図鑑番号を入力してください。");return;}
+  const parts=raw.split(/[,\s、]+/);
+  if(parts.some(p=>!/^\d{1,4}$/.test(p)||Number(p)<1||Number(p)>BASE)){
+    showError("各図鑑番号は001〜1025で入力してください（カンマ区切り）。");return;
+  }
+  const digits=parts.map(p=>Number(p)-1);
+  let value=0n;
+  for(const d of digits)value=value*BigInt(BASE)+BigInt(d);
+  renderDigits(digits,"10進数への逆変換",`10進数：${value.toString()}　｜　各桁の値：${digits.join(" , ")}`);
+};
+function spriteCardForDex(dex, digitValue, targetArea){
+  const card=document.createElement("div");card.className="mon";
+  const img=document.createElement("img");
+  img.src=`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dex}.png`;
+  img.alt=`図鑑番号${String(dex).padStart(3,"0")}のポケモン`;
+  img.loading="lazy";
+  img.onerror=()=>{img.alt="画像を読み込めません";img.style.display="none"};
+  const num=document.createElement("div");num.className="dex";num.textContent=`図鑑 #${String(dex).padStart(3,"0")}`;
+  const val=document.createElement("div");val.className="digit";val.textContent=`桁の値：${digitValue}`;
+  card.append(img,num,val);targetArea.append(card);
+}
+function startQuiz(){
+  const places=Number($("quizDigits").value);
+  const max=BigInt(BASE)**BigInt(places);
+  // 0も出題範囲に含め、指定された桁数の基数表現が出るように生成
+  quizTarget=BigInt(Math.floor(Math.random()*Number(max)));
+  quizDigits=[];
+  let n=quizTarget;
+  if(n===0n) quizDigits=[0];
+  while(n>0n){quizDigits.unshift(Number(n%BigInt(BASE)));n=n/BigInt(BASE);}
+  while(quizDigits.length<places)quizDigits.unshift(0);
+  const area=$("quizSprites");area.replaceChildren();
+  quizDigits.forEach(d=>spriteCardForDex(d+1,d,area));
+  $("quizQuestion").classList.remove("hidden");
+  $("quizFeedback").textContent="";
+  $("quizHint").classList.add("hidden");
+  $("quizHint").textContent="";
+  $("quizAnswer").value="";
+  $("quizAnswer").disabled=false;
+  $("checkAnswer").disabled=false;
+  quizAnswered=false;
+  $("quizAnswer").focus();
+}
+$("newQuiz").onclick=startQuiz;
+$("nextQuiz").onclick=startQuiz;
+$("checkAnswer").onclick=()=>{
+  if(quizTarget===null){$("quizFeedback").textContent="先に「クイズを出題！」を押してください。";return;}
+  if(quizAnswered){$("quizFeedback").textContent="この問題は回答済みです。「次の問題」で続けてください。";return;}
+  const raw=$("quizAnswer").value.trim();
+  if(!/^\d+$/.test(raw)){$("quizFeedback").textContent="答えは0以上の整数で入力してください。";return;}
+  attempts++;
+  const guess=BigInt(raw);
+  if(guess===quizTarget){
+    score++;
+    $("quizFeedback").textContent="🎉 正解！ 答えは "+quizTarget.toString()+" です。";
+  }else{
+    $("quizFeedback").textContent="残念！正解は "+quizTarget.toString()+" でした。";
+  }
+  $("score").textContent=score;
+  $("attempts").textContent=attempts;
+  quizAnswered=true;
+  $("quizAnswer").disabled=true;
+  $("checkAnswer").disabled=true;
+};
+$("showHint").onclick=()=>{
+  if(quizTarget===null){$("quizFeedback").textContent="先にクイズを出題してください。";return;}
+  $("quizHint").textContent="ヒント：表示された図鑑番号から1を引いた値を、左から「1025進数」の桁として読みます。";
+  $("quizHint").classList.remove("hidden");
+};
+$("quizAnswer").addEventListener("keydown",e=>{if(e.key==="Enter")$("checkAnswer").click()});
+$("decimal").addEventListener("keydown",e=>{if(e.key==="Enter")$("convert").click()});
+$("dexList").addEventListener("keydown",e=>{if(e.key==="Enter")$("decode").click()});
+</script>
+</body>
+</html>
